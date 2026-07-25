@@ -1,0 +1,930 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>KC Snap — Photo Booth</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --curtain: #2b0f14;
+    --curtain-deep: #190709;
+    --paper: #f2e8d5;
+    --paper-dim: #e2d5b8;
+    --bulb: #ffb648;
+    --teal: #3c6e63;
+    --ink: #17090c;
+    --red-light: #c94f3b;
+    --pink: #e85d9e;
+    --purple: #6a4fb3;
+  }
+
+  *{box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color: transparent;}
+  html{ -webkit-text-size-adjust: 100%; }
+
+  body{
+    background:
+      radial-gradient(ellipse at 50% -10%, rgba(255,182,72,0.10), transparent 55%),
+      repeating-linear-gradient(90deg, var(--curtain-deep) 0 40px, var(--curtain) 40px 80px);
+    min-height:100vh; min-height:100dvh;
+    font-family:'IBM Plex Mono', monospace;
+    color: var(--paper);
+    display:flex; flex-direction:column; align-items:center;
+    padding: 32px 16px 60px;
+    padding-top: max(32px, env(safe-area-inset-top));
+    padding-bottom: max(60px, env(safe-area-inset-bottom));
+    overflow-x:hidden;
+  }
+
+  @media (prefers-reduced-motion: reduce){
+    *{animation-duration:0.001ms !important; animation-iteration-count:1 !important; transition-duration:0.001ms !important;}
+  }
+
+  .marquee{
+    font-family:'Anton', sans-serif;
+    font-size: clamp(2.2rem, 8vw, 4.6rem);
+    letter-spacing: 0.03em;
+    color: var(--paper);
+    text-shadow: 0 0 12px rgba(255,182,72,0.35), 3px 3px 0 var(--curtain-deep);
+    text-align:center; line-height:0.95; margin-bottom: 6px;
+  }
+  .marquee span{ color: var(--bulb); }
+
+  .subhead{
+    text-align:center; font-size:0.72rem; letter-spacing:0.2em; text-transform:uppercase;
+    color: var(--paper-dim); opacity:0.75; margin-bottom: 28px; padding: 0 10px;
+  }
+
+  .bulbs{ display:flex; gap:10px; justify-content:center; margin-bottom:18px; }
+  .bulb{
+    width:8px; height:8px; border-radius:50%; background: var(--bulb);
+    box-shadow: 0 0 8px 2px rgba(255,182,72,0.7); animation: flicker 2.6s ease-in-out infinite;
+  }
+  .bulb:nth-child(odd){ animation-delay:0.4s; }
+  .bulb:nth-child(3n){ animation-delay:0.9s; }
+  @keyframes flicker{ 0%,100%{ opacity:1; } 45%{ opacity:0.35; } 55%{ opacity:1; } }
+
+  .stage{
+    display:flex; gap:40px; align-items:flex-start; flex-wrap:wrap; justify-content:center;
+    width:100%; max-width: 1120px;
+  }
+
+  /* ---------- Booth window (camera) ---------- */
+  .booth{
+    background: linear-gradient(180deg, #1c0a0c, #0f0405);
+    border: 10px solid var(--curtain-deep);
+    border-radius: 18px; padding: 16px;
+    width: min(500px, 100%);
+    box-shadow: 0 30px 60px rgba(0,0,0,0.55), inset 0 0 0 2px rgba(255,182,72,0.12);
+    position:relative;
+  }
+
+  .booth-label{
+    display:flex; justify-content:space-between; align-items:center;
+    font-size:0.66rem; letter-spacing:0.15em; text-transform:uppercase;
+    color: var(--paper-dim); opacity:0.7; margin-bottom:10px;
+  }
+  .rec-dot{
+    width:7px; height:7px; border-radius:50%; background: var(--red-light);
+    display:inline-block; margin-right:6px; box-shadow: 0 0 6px 1px rgba(201,79,59,0.8);
+  }
+  .rec-dot.live{ animation: pulse 1.2s infinite; }
+  @keyframes pulse{ 0%,100%{opacity:1;} 50%{opacity:0.25;} }
+
+  .viewfinder{
+    position:relative; width:100%; aspect-ratio: 4/3; background:#000;
+    border-radius:8px; overflow:hidden; border: 1px solid rgba(255,182,72,0.25);
+  }
+
+  video, canvas.freeze, #partyCanvas{
+    position:absolute; inset:0; width:100%; height:100%; object-fit:cover;
+    display:block; background:#000;
+  }
+  video{ transform: scaleX(-1); }
+  canvas.freeze{ display:none; }
+  #partyCanvas{ display:none; }
+
+  .placeholder{
+    position:absolute; inset:0; display:flex; flex-direction:column; align-items:center;
+    justify-content:center; gap:10px; color: var(--paper-dim); text-align:center;
+    font-size:0.76rem; letter-spacing:0.06em; padding: 0 20px; background:#000; z-index:2;
+  }
+  .placeholder svg{ width:44px; height:44px; opacity:0.6; }
+
+  .countdown-overlay{
+    position:absolute; inset:0; display:none; align-items:center; justify-content:center;
+    background: rgba(0,0,0,0.25); font-family:'Anton', sans-serif;
+    font-size: clamp(3.5rem, 16vw, 6rem); color: var(--bulb);
+    text-shadow: 0 0 24px rgba(255,182,72,0.8); z-index:5;
+  }
+
+  .flash{ position:absolute; inset:0; background: #fff; opacity:0; pointer-events:none; z-index:6; }
+  .flash.go{ animation: flashpop 260ms ease-out; }
+  @keyframes flashpop{ 0%{opacity:0.95;} 100%{opacity:0;} }
+
+  .party-badge{
+    position:absolute; top:10px; left:10px; z-index:4;
+    background: rgba(23,9,12,0.7); border:1px solid rgba(255,182,72,0.4);
+    color: var(--bulb); font-size:0.6rem; letter-spacing:0.1em; text-transform:uppercase;
+    padding: 4px 9px; border-radius:999px; display:none;
+  }
+  .party-badge.show{ display:block; }
+
+  .controls{ margin-top:16px; display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+
+  button, input{
+    font-family:'IBM Plex Mono', monospace; font-weight:600; font-size:0.76rem;
+    letter-spacing:0.06em; -webkit-appearance:none; appearance:none; touch-action: manipulation;
+  }
+  button{
+    text-transform:uppercase; border:none; border-radius:6px; padding: 13px 18px;
+    cursor:pointer; transition: transform 120ms ease, filter 120ms ease;
+  }
+  button:hover{ filter:brightness(1.08); }
+  button:active{ transform: scale(0.97); }
+  button:focus-visible{ outline: 2px solid var(--bulb); outline-offset:2px; }
+  button:disabled{ opacity:0.4; cursor:not-allowed; }
+
+  .btn-primary{ background: var(--bulb); color: var(--ink); flex:1; min-width:150px; }
+  .btn-secondary{ background: transparent; color: var(--paper); border: 1px solid rgba(242,232,213,0.35); }
+
+  .filter-row{ margin-top:14px; display:flex; gap:8px; flex-wrap:wrap; }
+  .filter-chip{
+    background: rgba(242,232,213,0.06); border: 1px solid rgba(242,232,213,0.2);
+    color: var(--paper-dim); padding: 8px 12px; border-radius: 999px;
+    font-size:0.66rem; letter-spacing:0.05em; text-transform:uppercase; cursor:pointer;
+    touch-action: manipulation;
+  }
+  .filter-chip.active{ background: var(--teal); color: var(--paper); border-color: var(--teal); }
+  .filter-swatch{
+    display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:6px; vertical-align:middle;
+  }
+
+  .shots-status{
+    margin-top:12px; font-size:0.7rem; letter-spacing:0.1em; color: var(--paper-dim);
+    text-transform:uppercase; display:flex; gap:6px; flex-wrap:wrap;
+  }
+  .shot-pip{ width:9px; height:9px; border-radius:50%; border:1px solid rgba(242,232,213,0.4); }
+  .shot-pip.filled{ background: var(--bulb); border-color: var(--bulb); }
+
+  /* ---------- Party connect panel ---------- */
+  .party-panel{ margin-top:16px; }
+  .party-controls{
+    margin-top:10px; display:flex; flex-direction:column; gap:14px;
+    background: rgba(242,232,213,0.05); border:1px dashed rgba(242,232,213,0.2);
+    border-radius:10px; padding:14px;
+  }
+  .party-step-label{
+    font-size:0.62rem; letter-spacing:0.16em; text-transform:uppercase;
+    color: var(--bulb); opacity:0.9; margin-bottom:8px;
+  }
+  .party-hint{ font-size:0.68rem; color: var(--paper-dim); opacity:0.75; line-height:1.5; margin-bottom:8px; }
+  .qr-host-frame{
+    width:150px; height:150px; background:#fff; border-radius:4px; padding:8px;
+    display:flex; align-items:center; justify-content:center; margin-bottom:8px;
+  }
+  .qr-host-frame img, .qr-host-frame svg{ width:100%; height:100%; }
+  .party-status{ font-size:0.66rem; color: var(--paper-dim); opacity:0.75; }
+  .party-status.ok{ color: var(--teal); opacity:1; }
+  .party-join-row{ display:flex; gap:8px; flex-wrap:wrap; }
+  .party-join-row input{
+    flex:1; min-width:140px; background: rgba(242,232,213,0.06); border:1px solid rgba(242,232,213,0.25);
+    color: var(--paper); border-radius:6px; padding: 11px 12px; font-size:0.72rem;
+  }
+  .party-join-row input::placeholder{ color: rgba(242,232,213,0.4); }
+  .party-divider{ height:1px; background: rgba(242,232,213,0.12); }
+
+  /* ---------- Photo collage ---------- */
+  .strip-wrap{ width: min(300px, 100%); display:flex; flex-direction:column; align-items:center; }
+  .strip-label{
+    font-size:0.66rem; letter-spacing:0.18em; text-transform:uppercase;
+    color: var(--paper-dim); opacity:0.7; margin-bottom:10px;
+  }
+
+  .strip{
+    background: linear-gradient(160deg, var(--paper), var(--paper-dim));
+    width: 100%; padding: 18px 16px 16px; border-radius: 6px;
+    box-shadow: 0 20px 45px rgba(0,0,0,0.5), 0 2px 0 rgba(0,0,0,0.2);
+    display:grid; grid-template-columns: 1fr 1fr; gap:12px;
+    position:relative;
+  }
+
+  .strip-frame{
+    background:#0f0405; aspect-ratio: 4/3; border-radius:3px; overflow:hidden;
+    display:flex; align-items:center; justify-content:center;
+    box-shadow: 0 4px 10px rgba(0,0,0,0.35);
+    position:relative;
+  }
+  .strip-frame img{ width:100%; height:100%; object-fit:cover; display:block; }
+  .strip-frame.empty{ color: rgba(23,9,12,0.25); font-size:0.6rem; letter-spacing:0.1em; text-transform:uppercase; background: rgba(23,9,12,0.05); }
+  .strip-frame:nth-child(1){ transform: rotate(-2.5deg); }
+  .strip-frame:nth-child(2){ transform: rotate(2deg); }
+  .strip-frame:nth-child(3){ transform: rotate(1.5deg); }
+  .strip-frame:nth-child(4){ transform: rotate(-2deg); }
+  .strip-frame:nth-child(5){ transform: rotate(-1.5deg); }
+  .strip-frame:nth-child(6){ transform: rotate(2.5deg); }
+  .strip-frame::after{
+    content:""; position:absolute; top:-6px; left:50%; transform:translateX(-50%) rotate(-4deg);
+    width:26px; height:12px; border-radius:1px; opacity:0.85;
+  }
+  .strip-frame:nth-child(1)::after{ background: var(--bulb); }
+  .strip-frame:nth-child(2)::after{ background: var(--pink); }
+  .strip-frame:nth-child(3)::after{ background: var(--teal); }
+  .strip-frame:nth-child(4)::after{ background: var(--purple); }
+  .strip-frame:nth-child(5)::after{ background: var(--red-light); }
+  .strip-frame:nth-child(6)::after{ background: var(--bulb); }
+
+  .strip-footer{
+    grid-column: 1 / -1; text-align:center; margin-top: 4px;
+    font-family:'Anton', sans-serif; font-size:1.1rem; letter-spacing:0.08em;
+    background: linear-gradient(90deg, var(--red-light), var(--bulb), var(--teal), var(--purple));
+    -webkit-background-clip:text; background-clip:text; color:transparent;
+  }
+
+  .strip-actions{ display:flex; gap:8px; margin-top:18px; width:100%; }
+  .strip-actions button{ flex:1; padding:11px 8px; font-size:0.68rem; }
+
+  canvas#exportCanvas{ display:none; }
+
+  footer{
+    margin-top:44px; font-size:0.6rem; letter-spacing:0.1em; text-transform:uppercase;
+    color: var(--paper-dim); opacity:0.5; text-align:center; padding: 0 12px;
+  }
+
+  /* ---------- Scan to pay / thank-you modal ---------- */
+  .modal-overlay{
+    position:fixed; inset:0; background: rgba(9,3,4,0.75); display:none;
+    align-items:center; justify-content:center; z-index:50; padding: 20px;
+    padding-bottom: max(20px, env(safe-area-inset-bottom));
+  }
+  .modal-overlay.open{ display:flex; }
+
+  .pay-receipt{
+    background: var(--paper); color: var(--ink); width: min(300px, 100%);
+    padding: 26px 22px 24px; border-radius: 3px; position:relative;
+    box-shadow: 0 30px 70px rgba(0,0,0,0.6); text-align:center;
+  }
+  .pay-receipt::before, .pay-receipt::after{
+    content:""; position:absolute; left:0; right:0; height:10px;
+    background: radial-gradient(circle at 8px 0, transparent 6px, var(--paper) 6.5px) repeat-x;
+    background-size: 16px 10px;
+  }
+  .pay-receipt::before{ top:-9px; transform: rotate(180deg); }
+  .pay-receipt::after{ bottom:-9px; }
+
+  .receipt-eyebrow{ font-size:0.6rem; letter-spacing:0.2em; text-transform:uppercase; opacity:0.55; margin-bottom:4px; }
+  .receipt-label{ font-family:'Anton', sans-serif; font-size:1.4rem; letter-spacing:0.04em; margin-bottom:16px; }
+  .qr-frame{
+    width: 190px; height: 190px; max-width: 100%; margin: 0 auto 16px; background:#fff;
+    border: 6px solid var(--ink); display:flex; align-items:center; justify-content:center; overflow:hidden;
+  }
+  .qr-frame img{ width:100%; height:100%; object-fit:contain; }
+  .qr-fallback{ font-size:0.6rem; letter-spacing:0.06em; text-transform:uppercase; color: rgba(23,9,12,0.4); padding: 10px; }
+  .receipt-note{ font-size:0.68rem; letter-spacing:0.03em; line-height:1.5; opacity:0.65; margin-bottom:20px; }
+  .receipt-actions{ display:flex; flex-direction:column; gap:8px; }
+  .receipt-actions .btn-primary{ background: var(--teal); color: var(--paper); }
+  .receipt-actions .btn-secondary{ border-color: rgba(23,9,12,0.25); color: var(--ink); }
+  .thanks-icon{
+    width:52px; height:52px; border-radius:50%; background: var(--teal); color: var(--paper);
+    display:flex; align-items:center; justify-content:center; margin: 0 auto 14px; font-size:1.5rem;
+  }
+
+  @media (max-width: 420px){
+    .booth{ padding: 12px; }
+    .controls{ flex-direction:column; align-items:stretch; }
+    .controls button{ width:100%; }
+  }
+</style>
+</head>
+<body>
+
+  <div class="bulbs">
+    <div class="bulb"></div><div class="bulb"></div><div class="bulb"></div>
+    <div class="bulb"></div><div class="bulb"></div><div class="bulb"></div><div class="bulb"></div>
+  </div>
+
+  <h1 class="marquee">KC <span>SNAP</span></h1>
+  <p class="subhead">Step in · Strike a pose · Take it with you</p>
+
+  <div class="stage">
+
+    <!-- Camera -->
+    <div class="booth">
+      <div class="booth-label">
+        <span><span class="rec-dot" id="recDot"></span>Live feed</span>
+        <span id="shotCount">0 / 6</span>
+      </div>
+
+      <div class="viewfinder" id="viewfinder">
+        <video id="video" autoplay playsinline muted></video>
+        <video id="remoteVideo" autoplay playsinline muted style="display:none;"></video>
+        <canvas class="freeze" id="freezeCanvas"></canvas>
+        <canvas id="partyCanvas"></canvas>
+
+        <div class="placeholder" id="placeholder">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4">
+            <rect x="3" y="7" width="18" height="13" rx="2"/>
+            <path d="M8 7l1.6-2.4A1.6 1.6 0 0 1 10.9 4h2.2c.5 0 .96.26 1.22.66L15.9 7"/>
+            <circle cx="12" cy="13.5" r="3.4"/>
+          </svg>
+          <span>Camera's off the wall.<br>Tap "Start camera" to step into the booth.</span>
+        </div>
+
+        <div class="party-badge" id="partyBadge">Party mode · 2 in frame</div>
+        <div class="countdown-overlay" id="countdown"></div>
+        <div class="flash" id="flash"></div>
+      </div>
+
+      <div class="shots-status" id="pips">
+        <div class="shot-pip"></div><div class="shot-pip"></div><div class="shot-pip"></div>
+        <div class="shot-pip"></div><div class="shot-pip"></div><div class="shot-pip"></div>
+      </div>
+
+      <div class="filter-row" id="filterRow">
+        <button class="filter-chip active" data-filter="none">Normal</button>
+        <button class="filter-chip" data-filter="grayscale(1) contrast(1.1)">B&amp;W</button>
+        <button class="filter-chip" data-filter="sepia(0.65) contrast(1.05)">Sepia</button>
+        <button class="filter-chip" data-filter="contrast(1.3) saturate(1.4) hue-rotate(-8deg)">Vivid</button>
+        <button class="filter-chip" data-filter="grayscale(0.3) contrast(1.4) brightness(1.05)">Noir</button>
+        <button class="filter-chip" data-filter="brightness(1.1) contrast(0.9) saturate(1.15) blur(0.4px)">Dreamy</button>
+        <button class="filter-chip" data-filter="saturate(1.3) hue-rotate(170deg) contrast(1.05) brightness(1.05)">Cool Blue</button>
+        <button class="filter-chip" data-filter="sepia(0.3) saturate(1.5) hue-rotate(-15deg) brightness(1.08)">Warm Glow</button>
+        <button class="filter-chip" data-filter="saturate(2) contrast(1.35) hue-rotate(260deg)">Neon Pop</button>
+        <button class="filter-chip" data-filter="sepia(0.4) contrast(0.85) brightness(1.15) saturate(0.8)">Retro Fade</button>
+        <button class="filter-chip" data-filter="saturate(1.6) hue-rotate(300deg) contrast(1.2)">Duotone Pink</button>
+        <button class="filter-chip" data-filter="hue-rotate(90deg) saturate(1.3) contrast(1.1) brightness(0.95)">Moody Green</button>
+      </div>
+
+      <div class="controls">
+        <button class="btn-primary" id="startBtn">Start camera</button>
+        <button class="btn-secondary" id="captureBtn" disabled>Take strip (6 shots)</button>
+        <button class="btn-secondary" id="resetBtn">Reset</button>
+      </div>
+
+      <!-- Party connect -->
+      <div class="party-panel">
+        <button class="btn-secondary" id="addFriendBtn" style="width:100%;">+ Add friend</button>
+        <div class="party-controls" id="partyControls" hidden>
+
+          <div>
+            <p class="party-step-label">1st party</p>
+            <button class="btn-secondary" id="createQrBtn">Create QR code</button>
+            <div class="qr-host-frame" id="qrHostFrame" hidden></div>
+            <p class="party-status" id="qrHostStatus"></p>
+          </div>
+
+          <div class="party-divider"></div>
+
+          <div>
+            <p class="party-step-label">2nd party</p>
+            <p class="party-hint">Scan the 1st party's QR code with your phone's camera app to join automatically — or paste their code below.</p>
+            <div class="party-join-row">
+              <input type="text" id="joinCodeInput" placeholder="Paste code or link">
+              <button class="btn-secondary" id="joinBtn">Connect via QR</button>
+            </div>
+            <p class="party-status" id="joinStatus"></p>
+          </div>
+
+        </div>
+      </div>
+    </div>
+
+    <!-- Collage -->
+    <div class="strip-wrap">
+      <p class="strip-label">Your collage</p>
+      <div class="strip" id="strip">
+        <div class="strip-frame empty" id="frame0">01</div>
+        <div class="strip-frame empty" id="frame1">02</div>
+        <div class="strip-frame empty" id="frame2">03</div>
+        <div class="strip-frame empty" id="frame3">04</div>
+        <div class="strip-frame empty" id="frame4">05</div>
+        <div class="strip-frame empty" id="frame5">06</div>
+        <p class="strip-footer">KC SNAP</p>
+      </div>
+      <div class="strip-actions">
+        <button class="btn-secondary" id="downloadBtn" disabled>Download</button>
+      </div>
+    </div>
+
+  </div>
+
+  <canvas id="exportCanvas"></canvas>
+  <canvas id="localCutoutCanvas" style="display:none;"></canvas>
+  <canvas id="remoteCutoutCanvas" style="display:none;"></canvas>
+
+  <!-- Scan to pay / thank you modal -->
+  <div class="modal-overlay" id="payModal">
+    <div class="pay-receipt" id="payReceiptBody">
+      <p class="receipt-eyebrow">KC Snap · Checkout</p>
+      <p class="receipt-label">Scan to pay</p>
+      <div class="qr-frame" id="qrFrame"><img id="qrImg" alt="Payment QR code"></div>
+      <p class="receipt-note">Scan with your banking or payment app. Once it's confirmed, tap below to download your collage.</p>
+      <div class="receipt-actions">
+        <button class="btn-primary" id="confirmPayBtn">Paid — download collage</button>
+        <button class="btn-secondary" id="cancelPayBtn">Cancel</button>
+      </div>
+    </div>
+  </div>
+
+  <footer>Works on desktop &amp; mobile browsers · solo photos stay on your device</footer>
+
+<!-- Peer-to-peer connection (for the "add friend" party mode) — uses PeerJS's free
+     public signaling broker. For production/scale, self-host a PeerServer instead. -->
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<!-- QR code rendering for the "Create QR code" step -->
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<!-- AI person segmentation, used to cut each person out of their background
+     when blending two camera feeds into one shared party frame -->
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation/selfie_segmentation.js" crossorigin="anonymous"></script>
+
+<script>
+(() => {
+  const TOTAL_SHOTS = 6;
+
+  /* ============================================================
+     CONFIG
+     QR_CODE_IMAGE_PATH: the payment QR shown in the "Scan to pay"
+       step before the collage downloads.
+     ============================================================ */
+  const QR_CODE_IMAGE_PATH = "file:///C:/Users/Dell/Downloads/photo_2026-07-24_21-54-42.jpg";
+
+  const video = document.getElementById('video');
+  const remoteVideo = document.getElementById('remoteVideo');
+  const freezeCanvas = document.getElementById('freezeCanvas');
+  const partyCanvas = document.getElementById('partyCanvas');
+  const partyBadge = document.getElementById('partyBadge');
+  const placeholder = document.getElementById('placeholder');
+  const startBtn = document.getElementById('startBtn');
+  const captureBtn = document.getElementById('captureBtn');
+  const resetBtn = document.getElementById('resetBtn');
+  const downloadBtn = document.getElementById('downloadBtn');
+  const countdownEl = document.getElementById('countdown');
+  const flashEl = document.getElementById('flash');
+  const recDot = document.getElementById('recDot');
+  const shotCount = document.getElementById('shotCount');
+  const pips = document.querySelectorAll('.shot-pip');
+  const filterRow = document.getElementById('filterRow');
+  const exportCanvas = document.getElementById('exportCanvas');
+  const localCutoutCanvas = document.getElementById('localCutoutCanvas');
+  const remoteCutoutCanvas = document.getElementById('remoteCutoutCanvas');
+  const payModal = document.getElementById('payModal');
+  const payReceiptBody = document.getElementById('payReceiptBody');
+  const qrImg = document.getElementById('qrImg');
+  const qrFrame = document.getElementById('qrFrame');
+
+  const addFriendBtn = document.getElementById('addFriendBtn');
+  const partyControls = document.getElementById('partyControls');
+  const createQrBtn = document.getElementById('createQrBtn');
+  const qrHostFrame = document.getElementById('qrHostFrame');
+  const qrHostStatus = document.getElementById('qrHostStatus');
+  const joinCodeInput = document.getElementById('joinCodeInput');
+  const joinBtn = document.getElementById('joinBtn');
+  const joinStatus = document.getElementById('joinStatus');
+
+  let stream = null;
+  let currentFilter = 'none';
+  let shots = [];
+  let busy = false;
+
+  let partyMode = false;
+  let peer = null;
+  let mediaCall = null;
+
+  /* -------- QR code (payment) -------- */
+  qrImg.onerror = () => {
+    qrFrame.innerHTML = '<span class="qr-fallback">QR code not found — check QR_CODE_IMAGE_PATH</span>';
+  };
+  qrImg.src = QR_CODE_IMAGE_PATH;
+
+  function setPlaceholder(msg){
+    placeholder.style.display = 'flex';
+    placeholder.querySelector('span').innerHTML = msg;
+  }
+
+  filterRow.addEventListener('click', (e) => {
+    const chip = e.target.closest('.filter-chip');
+    if(!chip) return;
+    document.querySelectorAll('.filter-chip').forEach(c => c.classList.remove('active'));
+    chip.classList.add('active');
+    currentFilter = chip.dataset.filter;
+    video.style.filter = currentFilter === 'none' ? '' : currentFilter;
+    partyCanvas.style.filter = currentFilter === 'none' ? '' : currentFilter;
+  });
+
+  async function ensureCamera(){
+    if (stream) return stream;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setPlaceholder("This browser can't access the camera.<br>Try the latest Chrome, Safari, Firefox, or Edge, and make sure the page is loaded over https:// (or localhost).");
+      throw new Error('no getUserMedia');
+    }
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
+    video.srcObject = stream;
+    placeholder.style.display = 'none';
+    recDot.classList.add('live');
+    startBtn.textContent = 'Camera on';
+    startBtn.disabled = true;
+    captureBtn.disabled = false;
+    return stream;
+  }
+
+  startBtn.addEventListener('click', async () => {
+    try { await ensureCamera(); }
+    catch (err) { setPlaceholder("Couldn't reach the camera.<br>Check your browser's camera permission and try again."); }
+  });
+
+  function wait(ms){ return new Promise(r => setTimeout(r, ms)); }
+
+  async function runCountdown(n){
+    countdownEl.style.display = 'flex';
+    for (let i = n; i > 0; i--){ countdownEl.textContent = i; await wait(700); }
+    countdownEl.style.display = 'none';
+  }
+
+  function snap(){
+    let w, h;
+    if (partyMode) { w = partyCanvas.width; h = partyCanvas.height; }
+    else { w = video.videoWidth; h = video.videoHeight; }
+    freezeCanvas.width = w; freezeCanvas.height = h;
+    const ctx = freezeCanvas.getContext('2d');
+    ctx.filter = currentFilter === 'none' ? 'none' : currentFilter;
+    if (partyMode) {
+      ctx.drawImage(partyCanvas, 0, 0, w, h);
+    } else {
+      ctx.translate(w, 0);
+      ctx.scale(-1, 1);
+      ctx.drawImage(video, 0, 0, w, h);
+    }
+    flashEl.classList.remove('go');
+    void flashEl.offsetWidth;
+    flashEl.classList.add('go');
+    return freezeCanvas.toDataURL('image/jpeg', 0.92);
+  }
+
+  function updateStripFrame(index, dataUrl){
+    const frame = document.getElementById('frame' + index);
+    frame.classList.remove('empty');
+    frame.innerHTML = '';
+    const img = document.createElement('img');
+    img.src = dataUrl;
+    frame.appendChild(img);
+    pips[index].classList.add('filled');
+    shotCount.textContent = shots.length + ' / ' + TOTAL_SHOTS;
+  }
+
+  captureBtn.addEventListener('click', async () => {
+    if (busy || !stream) return;
+    busy = true;
+    captureBtn.disabled = true;
+    startBtn.disabled = true;
+    shots = [];
+    pips.forEach(p => p.classList.remove('filled'));
+    for (let i = 0; i < TOTAL_SHOTS; i++){
+      await runCountdown(3);
+      const url = snap();
+      shots.push(url);
+      updateStripFrame(i, url);
+      await wait(450);
+    }
+    downloadBtn.disabled = false;
+    captureBtn.disabled = false;
+    startBtn.disabled = true;
+    busy = false;
+  });
+
+  resetBtn.addEventListener('click', () => {
+    shots = [];
+    shotCount.textContent = '0 / ' + TOTAL_SHOTS;
+    pips.forEach(p => p.classList.remove('filled'));
+    for (let i = 0; i < TOTAL_SHOTS; i++){
+      const frame = document.getElementById('frame' + i);
+      frame.classList.add('empty');
+      frame.textContent = String(i+1).padStart(2,'0');
+    }
+    downloadBtn.disabled = true;
+  });
+
+  /* ============================================================
+     PARTY MODE — connect two devices and blend both people
+     into one frame using AI person cutout + a shared backdrop.
+     ============================================================ */
+
+  addFriendBtn.addEventListener('click', () => {
+    const isHidden = partyControls.hasAttribute('hidden');
+    if (isHidden) partyControls.removeAttribute('hidden');
+    else partyControls.setAttribute('hidden', '');
+  });
+
+  // Pre-generate fixed bokeh dot positions once so the backdrop doesn't flicker
+  const bokehSeed = Array.from({length: 14}, () => ({
+    x: Math.random(), y: Math.random(), r: 30 + Math.random() * 70, hue: 300 + Math.random() * 80
+  }));
+
+  function drawPartyBackdrop(ctx, w, h){
+    const g = ctx.createLinearGradient(0, 0, w, h);
+    g.addColorStop(0, '#2b0f14');
+    g.addColorStop(0.5, '#3c1a2a');
+    g.addColorStop(1, '#1a0e2e');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+    bokehSeed.forEach(d => {
+      ctx.beginPath();
+      ctx.fillStyle = `hsla(${d.hue},80%,60%,0.16)`;
+      ctx.arc(d.x * w, d.y * h, d.r, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  }
+
+  function drawCoverImage(ctx, source, dx, dy, dw, dh, mirror, srcW, srcH){
+    const sw = srcW || source.videoWidth || source.width;
+    const sh = srcH || source.videoHeight || source.height;
+    if (!sw || !sh) return;
+    const ir = sw / sh, dr = dw / dh;
+    let cropW, cropH, cropX, cropY;
+    if (ir > dr) { cropH = sh; cropW = sh * dr; cropX = (sw - cropW) / 2; cropY = 0; }
+    else { cropW = sw; cropH = sw / dr; cropX = 0; cropY = (sh - cropH) / 2; }
+    ctx.save();
+    if (mirror) { ctx.translate(dx + dw, dy); ctx.scale(-1, 1); ctx.drawImage(source, cropX, cropY, cropW, cropH, 0, 0, dw, dh); }
+    else { ctx.drawImage(source, cropX, cropY, cropW, cropH, dx, dy, dw, dh); }
+    ctx.restore();
+  }
+
+  // -------- AI person cutout (runs once for local video, once for remote) --------
+  let localSeg = null, remoteSeg = null;
+  let localCutReady = false, remoteCutReady = false;
+  const localCutCtx = localCutoutCanvas.getContext('2d');
+  const remoteCutCtx = remoteCutoutCanvas.getContext('2d');
+
+  function makeSegmenter(onResult){
+    if (!window.SelfieSegmentation) return null;
+    const seg = new SelfieSegmentation({ locateFile: f => `https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation/${f}` });
+    seg.setOptions({ modelSelection: 1 });
+    seg.onResults(onResult);
+    return seg;
+  }
+
+  function onLocalSegResult(results){
+    const w = results.image.width, h = results.image.height;
+    localCutoutCanvas.width = w; localCutoutCanvas.height = h;
+    localCutCtx.save();
+    localCutCtx.clearRect(0, 0, w, h);
+    // mirror, like a selfie
+    localCutCtx.translate(w, 0);
+    localCutCtx.scale(-1, 1);
+    localCutCtx.drawImage(results.segmentationMask, 0, 0, w, h);
+    localCutCtx.globalCompositeOperation = 'source-in';
+    localCutCtx.drawImage(results.image, 0, 0, w, h);
+    localCutCtx.restore();
+    localCutReady = true;
+  }
+
+  function onRemoteSegResult(results){
+    const w = results.image.width, h = results.image.height;
+    remoteCutoutCanvas.width = w; remoteCutoutCanvas.height = h;
+    remoteCutCtx.save();
+    remoteCutCtx.clearRect(0, 0, w, h);
+    remoteCutCtx.drawImage(results.segmentationMask, 0, 0, w, h);
+    remoteCutCtx.globalCompositeOperation = 'source-in';
+    remoteCutCtx.drawImage(results.image, 0, 0, w, h);
+    remoteCutCtx.restore();
+    remoteCutReady = true;
+  }
+
+  async function segLoop(){
+    if (partyMode) {
+      if (localSeg && video.readyState >= 2) { try { await localSeg.send({ image: video }); } catch(e){} }
+      if (remoteSeg && remoteVideo.readyState >= 2) { try { await remoteSeg.send({ image: remoteVideo }); } catch(e){} }
+    }
+    requestAnimationFrame(segLoop);
+  }
+  requestAnimationFrame(segLoop);
+
+  function compositeLoop(){
+    if (partyMode) {
+      const w = 960, h = 720;
+      if (partyCanvas.width !== w) { partyCanvas.width = w; partyCanvas.height = h; }
+      const ctx = partyCanvas.getContext('2d');
+      drawPartyBackdrop(ctx, w, h);
+      const halfW = w / 2;
+
+      if (localCutReady) drawCoverImage(ctx, localCutoutCanvas, 0, 0, halfW, h, false);
+      else if (video.readyState >= 2) drawCoverImage(ctx, video, 0, 0, halfW, h, true);
+
+      if (remoteCutReady) drawCoverImage(ctx, remoteCutoutCanvas, halfW, 0, halfW, h, false);
+      else if (remoteVideo.readyState >= 2) drawCoverImage(ctx, remoteVideo, halfW, 0, halfW, h, false);
+
+      ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(halfW, 0); ctx.lineTo(halfW, h); ctx.stroke();
+    }
+    requestAnimationFrame(compositeLoop);
+  }
+  requestAnimationFrame(compositeLoop);
+
+  function enterPartyMode(){
+    partyMode = true;
+    video.style.display = 'none';
+    partyCanvas.style.display = 'block';
+    partyBadge.classList.add('show');
+    localSeg = makeSegmenter(onLocalSegResult);
+    remoteSeg = makeSegmenter(onRemoteSegResult);
+    if (!localSeg || !remoteSeg) {
+      qrHostStatus.textContent = 'AI cutout unavailable — showing plain side-by-side feed instead.';
+      qrHostStatus.classList.remove('ok');
+    }
+  }
+
+  function renderHostQR(text){
+    const qr = qrcode(0, 'M');
+    qr.addData(text);
+    qr.make();
+    qrHostFrame.innerHTML = qr.createImgTag(4, 4);
+    qrHostFrame.removeAttribute('hidden');
+  }
+
+  function extractHostId(raw){
+    raw = raw.trim();
+    try {
+      const u = new URL(raw);
+      const id = u.searchParams.get('connect');
+      if (id) return id;
+    } catch(e) { /* not a URL, treat as raw id */ }
+    return raw;
+  }
+
+  createQrBtn.addEventListener('click', async () => {
+    if (!window.Peer) {
+      qrHostStatus.textContent = 'Connection library failed to load — check your internet connection.';
+      return;
+    }
+    createQrBtn.disabled = true;
+    qrHostStatus.textContent = 'Starting your camera...';
+    try { await ensureCamera(); } catch(e) { qrHostStatus.textContent = 'Camera permission is needed to start a party.'; createQrBtn.disabled = false; return; }
+
+    qrHostStatus.textContent = 'Creating your room...';
+    peer = new Peer();
+    peer.on('open', id => {
+      const joinUrl = location.origin + location.pathname + '?connect=' + id;
+      renderHostQR(joinUrl);
+      qrHostStatus.textContent = 'Waiting for your friend to scan and join...';
+    });
+    peer.on('call', call => {
+      call.answer(stream);
+      call.on('stream', remoteStream => {
+        remoteVideo.srcObject = remoteStream;
+        qrHostStatus.textContent = 'Connected! Blending both cameras...';
+        qrHostStatus.classList.add('ok');
+        enterPartyMode();
+      });
+    });
+    peer.on('error', err => {
+      qrHostStatus.textContent = 'Connection error: ' + (err && err.type ? err.type : 'unknown') + '. Try again.';
+      createQrBtn.disabled = false;
+    });
+  });
+
+  async function joinParty(rawCode){
+    if (!window.Peer) { joinStatus.textContent = 'Connection library failed to load — check your internet connection.'; return; }
+    const hostId = extractHostId(rawCode);
+    if (!hostId) { joinStatus.textContent = 'Enter or scan a code first.'; return; }
+
+    joinBtn.disabled = true;
+    joinStatus.textContent = 'Starting your camera...';
+    try { await ensureCamera(); } catch(e) { joinStatus.textContent = 'Camera permission is needed to join a party.'; joinBtn.disabled = false; return; }
+
+    joinStatus.textContent = 'Connecting to your friend...';
+    peer = new Peer();
+    peer.on('open', () => {
+      mediaCall = peer.call(hostId, stream);
+      mediaCall.on('stream', remoteStream => {
+        remoteVideo.srcObject = remoteStream;
+        joinStatus.textContent = 'Connected! Blending both cameras...';
+        joinStatus.classList.add('ok');
+        enterPartyMode();
+      });
+      mediaCall.on('error', () => { joinStatus.textContent = "Couldn't reach that room. Double-check the code."; joinBtn.disabled = false; });
+    });
+    peer.on('error', err => {
+      joinStatus.textContent = 'Connection error: ' + (err && err.type ? err.type : 'unknown') + '. Try again.';
+      joinBtn.disabled = false;
+    });
+  }
+
+  joinBtn.addEventListener('click', () => joinParty(joinCodeInput.value));
+
+  // Auto-fill the join code if this page was opened via a scanned QR link
+  (function checkAutoJoin(){
+    const params = new URLSearchParams(location.search);
+    const connectId = params.get('connect');
+    if (connectId) {
+      partyControls.removeAttribute('hidden');
+      joinCodeInput.value = connectId;
+      joinStatus.textContent = 'Code loaded from link — tap "Connect via QR" to join.';
+    }
+  })();
+
+  /* -------- scan-to-pay + thank-you flow -------- */
+  const payStepHTML = payReceiptBody.innerHTML;
+  const thanksStepHTML = `
+    <div class="thanks-icon">&#10003;</div>
+    <p class="receipt-eyebrow">KC Snap · Checkout</p>
+    <p class="receipt-label">Thank you!</p>
+    <p class="receipt-note">Your payment is confirmed and your collage is on its way down. We hope you had fun in the booth — come back anytime!</p>
+    <div class="receipt-actions"><button class="btn-primary" id="closeThanksBtn">Done</button></div>
+  `;
+
+  function showPayStep(){
+    payReceiptBody.innerHTML = payStepHTML;
+    document.getElementById('confirmPayBtn').addEventListener('click', onConfirmPay);
+    document.getElementById('cancelPayBtn').addEventListener('click', () => payModal.classList.remove('open'));
+    const freshQr = document.getElementById('qrImg');
+    const freshFrame = document.getElementById('qrFrame');
+    freshQr.onerror = () => { freshFrame.innerHTML = '<span class="qr-fallback">QR code not found — check QR_CODE_IMAGE_PATH</span>'; };
+    freshQr.src = QR_CODE_IMAGE_PATH;
+  }
+
+  downloadBtn.addEventListener('click', () => {
+    if (shots.length < 1) return;
+    showPayStep();
+    payModal.classList.add('open');
+  });
+
+  function onConfirmPay(){
+    payReceiptBody.innerHTML = thanksStepHTML;
+    downloadCollage();
+    document.getElementById('closeThanksBtn').addEventListener('click', () => payModal.classList.remove('open'));
+  }
+
+  function downloadCollage(){
+    const cols = 2, rows = 3;
+    const tileW = 380, tileH = 285, gap = 22, padding = 26, footerH = 80;
+    const canvasW = padding * 2 + tileW * cols + gap * (cols - 1);
+    const canvasH = padding * 2 + tileH * rows + gap * (rows - 1) + footerH;
+
+    exportCanvas.width = canvasW;
+    exportCanvas.height = canvasH;
+    const ctx = exportCanvas.getContext('2d');
+
+    const bg = ctx.createLinearGradient(0, 0, canvasW, canvasH);
+    bg.addColorStop(0, '#f2e8d5');
+    bg.addColorStop(1, '#e2d5b8');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, canvasW, canvasH);
+
+    const angles = [-2.5, 2, 1.5, -2, -1.5, 2.5];
+    const tapeColors = ['#ffb648', '#e85d9e', '#3c6e63', '#6a4fb3', '#c94f3b', '#ffb648'];
+
+    let loaded = 0;
+    const imgs = shots.map(src => { const im = new Image(); im.src = src; return im; });
+
+    function drawAll(){
+      imgs.forEach((im, i) => {
+        const col = i % cols, row = Math.floor(i / cols);
+        const x = padding + col * (tileW + gap);
+        const y = padding + row * (tileH + gap);
+        const cx = x + tileW / 2, cy = y + tileH / 2;
+
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(angles[i] * Math.PI / 180);
+        ctx.shadowColor = 'rgba(0,0,0,0.35)';
+        ctx.shadowBlur = 14;
+        ctx.shadowOffsetY = 6;
+        ctx.fillStyle = '#0f0405';
+        ctx.fillRect(-tileW / 2, -tileH / 2, tileW, tileH);
+        ctx.shadowColor = 'transparent';
+        ctx.drawImage(im, -tileW / 2, -tileH / 2, tileW, tileH);
+
+        // washi tape accent
+        ctx.fillStyle = tapeColors[i];
+        ctx.globalAlpha = 0.9;
+        ctx.save();
+        ctx.rotate(-8 * Math.PI / 180);
+        ctx.fillRect(-24, -tileH / 2 - 10, 48, 18);
+        ctx.restore();
+        ctx.globalAlpha = 1;
+        ctx.restore();
+      });
+
+      const gradText = ctx.createLinearGradient(0, 0, canvasW, 0);
+      gradText.addColorStop(0, '#c94f3b');
+      gradText.addColorStop(0.35, '#ffb648');
+      gradText.addColorStop(0.7, '#3c6e63');
+      gradText.addColorStop(1, '#6a4fb3');
+      ctx.fillStyle = gradText;
+      ctx.font = '700 34px Anton, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('KC SNAP', canvasW / 2, canvasH - footerH / 2 + 12);
+
+      const link = document.createElement('a');
+      link.download = 'kc-snap-collage.jpg';
+      link.href = exportCanvas.toDataURL('image/jpeg', 0.95);
+      link.click();
+    }
+
+    imgs.forEach(im => { im.onload = () => { loaded++; if (loaded === imgs.length) drawAll(); }; });
+  }
+})();
+</script>
+</body>
+</html>
